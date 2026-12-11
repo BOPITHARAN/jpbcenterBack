@@ -1,3 +1,4 @@
+
 require("dotenv").config();
 
 const express = require("express");
@@ -12,6 +13,7 @@ const app = express();
 ========================= */
 
 const allowedOrigins = [
+  "https://jobcenterfrontend-mhvh.netlify.app",
   "https://jobcente.netlify.app",
   "https://www.jobcente.netlify.app",
   "http://localhost:5173",
@@ -21,7 +23,6 @@ const corsOptions = {
   origin: function (origin, callback) {
     console.log("Origin:", origin);
 
-    // Allow Postman / Mobile Apps / Curl
     if (!origin) {
       return callback(null, true);
     }
@@ -65,7 +66,6 @@ app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec));
    ROUTES
 ========================= */
 
-app.use("/api/newsletter", require("./routes/newsletterRoutes"));
 app.use("/api/contact", require("./routes/contactRoutes"));
 app.use("/api/auth", require("./routes/authRoutes"));
 app.use("/api/jobs", require("./routes/jobRoutes"));
