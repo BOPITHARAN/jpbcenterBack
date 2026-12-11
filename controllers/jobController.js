@@ -1,211 +1,115 @@
-const supabase = require("../config/supabase");
-const nodemailer = require("nodemailer");
+require("dotenv").config();
 
+const express = require("express");
+const cors = require("cors");
+const swaggerUi = require("swagger-ui-express");
+const swaggerSpec = require("./swagger/swagger");
 
-// ================================
-// EMAIL: JOB ALERT SYSTEM
-// ================================
-const sendJobUpdateToSubscribers = async (job) => {
-  try {
-    const { data: subscribers, error } = await supabase
-      .from("newsletter_subscribers")
-      .select("email");
+const app = express();
 
-    if (error) {
-      console.log("FETCH SUBSCRIBERS ERROR:", error.message);
-      return;
+/* =========================
+   CORS CONFIG
+========================= */
+
+const allowedOrigins = [
+  "https://jobcenterfrontend-mhvh.netlify.app",
+  "https://jobcente.netlify.app",
+  "https://www.jobcente.netlify.app",
+  "http://localhost:5173",
+];
+
+const corsOptions = {
+  origin: function (origin, callback) {
+    console.log("Origin:", origin);
+
+    if (!origin) {
+      return callback(null, true);
     }
 
-    const emails = (subscribers || []).map((item) => item.email);
-
-    if (emails.length === 0) {
-      console.log("No newsletter subscribers found");
-      return;
+    if (allowedOrigins.includes(origin)) {
+      return callback(null, true);
     }
 
-    if (!process.env.EMAIL_USER || !process.env.EMAIL_PASS) {
-      console.log("Email credentials missing");
-      return;
-    }
+    console.log("Blocked Origin:", origin);
+    return callback(new Error("CORS blocked"));
+  },
 
-    const transporter = nodemailer.createTransport({
-      service: "gmail",
-      auth: {
-        user: process.env.EMAIL_USER,
-        pass: process.env.EMAIL_PASS,
-      },
-    });
+  methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
 
-    await transporter.sendMail({
-      from: `"JobCenter+" <${process.env.EMAIL_USER}>`,
-      to: process.env.ADMIN_EMAIL,
-      bcc: emails,
-      subject: `New Job Alert: ${job.title}`,
-      html: `
-        <div style="font-family:Arial;background:#f4f7fb;padding:20px;">
-          <div style="max-width:600px;margin:auto;background:white;padding:25px;border-radius:16px;">
-            <h2 style="color:#2563eb;">New Job Opportunity</h2>
+  allowedHeaders: [
+    "Origin",
+    "X-Requested-With",
+    "Content-Type",
+    "Accept",
+    "Authorization",
+    "Cache-Control",
+  ],
 
-            <h3>${job.title}</h3>
-
-            <p><b>Company:</b> ${job.company}</p>
-            <p><b>Location:</b> ${job.location}</p>
-            <p><b>Type:</b> ${job.type}</p>
-            <p><b>Category:</b> ${job.category || "N/A"}</p>
-            <p><b>Salary:</b> ${job.salary || "Not mentioned"}</p>
-            <p><b>Days Left:</b> ${job.days_left || "N/A"}</p>
-
-            <p>${job.description || ""}</p>
-
-            <hr />
-
-            <p style="font-size:12px;color:#64748b;">
-              You received this email because you subscribed to JobCenter+ job alerts.
-            </p>
-          </div>
-        </div>
-      `,
-    });
-
-    console.log("Job alert sent to subscribers");
-  } catch (error) {
-    console.log("JOB ALERT EMAIL ERROR:", error.message);
-  }
+  credentials: true,
 };
 
+app.use(cors(corsOptions));
 
-// ================================
-// GET ALL JOBS
-// ================================
-exports.getJobs = async (req, res) => {
-  try {
-    const { data, error } = await supabase
-      .from("jobs")
-      .select("*")
-      .order("id", { ascending: false });
+app.use(express.json({ limit: "10mb" }));
+app.use(express.urlencoded({ extended: true, limit: "10mb" }));
 
-    if (error) {
-      return res.status(500).json({
-        success: false,
-        message: error.message,
-      });
-    }
+app.use("/uploads", express.static("uploads"));
 
-    res.json({
-      success: true,
-      data,
-    });
-  } catch (err) {
-    res.status(500).json({
-      success: false,
-      message: err.message,
-    });
-  }
-};
+/* =========================
+   SWAGGER
+========================= */
 
+app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 
-// ================================
-// ADD JOB
-// ================================
-exports.addJob = async (req, res) => {
-  try {
-    const {
-      company,
-      title,
-      location,
-      type,
-      category = "",
-      days_left = "",
-      salary = "",
-      description = "",
-    } = req.body;
+/* =========================
+   ROUTES
+========================= */
 
-    if (!company || !title || !location || !type) {
-      return res.status(400).json({
-        success: false,
-        message: "Company, title, location and type are required",
-      });
-    }
+app.use("/api/newsletter", require("./routes/newsletterRoutes"));
+app.use("/api/contact", require("./routes/contactRoutes"));
+app.use("/api/auth", require("./routes/authRoutes"));
+app.use("/api/jobs", require("./routes/jobRoutes"));
+app.use("/api/dashboard", require("./routes/dashboardRoutes"));
+app.use("/api/applications", require("./routes/applicationRoutes"));
+app.use("/api/ads", require("./routes/adRoutes"));
+app.use("/api/companies", require("./routes/companyRoutes"));
+app.use("/api/saved-jobs", require("./routes/savedJobRoutes"));
 
-    const { data, error } = await supabase
-      .from("jobs")
-      .insert([
-        {
-          company,
-          title,
-          location,
-          type,
-          category,
-          days_left,
-          salary,
-          description,
-        },
-      ])
-      .select()
-      .single();
+/* =========================
+   HEALTH CHECK
+========================= */
 
-    if (error) {
-      return res.status(500).json({
-        success: false,
-        message: error.message,
-      });
-    }
+app.get("/", (req, res) => {
+  res.status(200).json({
+    success: true,
+    message: "JobCenter+ Backend Running 🚀",
+  });
+});
 
-    // send response first
-    res.status(201).json({
-      success: true,
-      message: "Job added successfully",
-      jobId: data.id,
-    });
+/* =========================
+   404 HANDLER
+========================= */
 
-    // async email (non-blocking)
-    sendJobUpdateToSubscribers(data);
+app.use((req, res) => {
+  res.status(404).json({
+    success: false,
+    message: "Route not found",
+  });
+});
 
-  } catch (err) {
-    res.status(500).json({
-      success: false,
-      message: err.message,
-    });
-  }
-};
+/* =========================
+   ERROR HANDLER
+========================= */
 
+app.use(require("./middleware/errorMiddleware"));
 
-// ================================
-// DELETE JOB
-// ================================
-exports.deleteJob = async (req, res) => {
-  try {
-    const { id } = req.params;
+/* =========================
+   START SERVER
+========================= */
 
-    const { data, error } = await supabase
-      .from("jobs")
-      .delete()
-      .eq("id", id)
-      .select();
+const PORT = process.env.PORT || 5000;
 
-    if (error) {
-      return res.status(500).json({
-        success: false,
-        message: error.message,
-      });
-    }
-
-    if (!data || data.length === 0) {
-      return res.status(404).json({
-        success: false,
-        message: "Job not found",
-      });
-    }
-
-    res.json({
-      success: true,
-      message: "Job deleted successfully",
-    });
-
-  } catch (err) {
-    res.status(500).json({
-      success: false,
-      message: err.message,
-    });
-  }
-};
+app.listen(PORT, "0.0.0.0", () => {
+  console.log(`🚀 Server running on port ${PORT}`);
+  console.log("Allowed Origins:", allowedOrigins);
+});
